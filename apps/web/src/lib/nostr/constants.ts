@@ -17,8 +17,20 @@ export const MAGAZINE_TAG = 'mypace-magazine'
 // relay.nostr.bandは全機能対応だが502エラーのため除外（復旧後に追加検討）
 export const SEARCH_RELAYS = ['wss://search.nos.today']
 
-// メタデータ/プロフィール用リレー（#e, authors対応）
-export const GENERAL_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol']
+// 通常タイムライン/メタデータ/プロフィール用リレー（#t, #e, authors対応）
+// damus は WebSocket 503、nos.lol は #t:mypace を保持していない時期があるため、
+// 実データを持ち書込制限のない日本/汎用リレーを併記して単一障害点を避ける
+export const GENERAL_RELAYS = [
+  'wss://relay.damus.io',
+  'wss://nos.lol',
+  'wss://nostr.mom',
+  'wss://nostr.oxtr.dev',
+  'wss://yabu.me',
+  'wss://relay.nostr.wirednet.jp',
+]
+
+// querySync の最大待機時間(ms)。死んだ/遅いリレーがあってもタイムライン取得を止めない
+export const QUERY_MAX_WAIT_MS = 6000
 
 // 後方互換用（両方を含む）
 export const RELAYS = [...SEARCH_RELAYS, ...GENERAL_RELAYS]

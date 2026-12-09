@@ -126,7 +126,7 @@ VITE_API_URL=http://localhost:8787
 ```toml
 [vars]
 DISABLE_CACHE = "0"          # OGPキャッシュ有効
-RELAY_COUNT = "2"            # publish用リレー接続数
+RELAY_COUNT = "4"            # 使用リレー数（ALL_RELAYS 先頭N件）
 VAPID_SUBJECT = "https://mypace.llll-ll.com"  # Web Push送信者識別子
 ```
 
