@@ -165,9 +165,21 @@ tags: [
 // relay.nostr.bandは全機能対応だが502エラーのため除外（復旧後に追加検討）
 export const SEARCH_RELAYS = ['wss://search.nos.today']
 
-// メタデータ/プロフィール用リレー（#e, authors対応）
-export const GENERAL_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol']
+// 通常タイムライン/メタデータ/プロフィール用リレー（#t, #e, authors対応）
+export const GENERAL_RELAYS = [
+  'wss://relay.damus.io',
+  'wss://nos.lol',
+  'wss://nostr.mom',
+  'wss://nostr.oxtr.dev',
+  'wss://yabu.me',
+  'wss://relay.nostr.wirednet.jp',
+]
+
+// querySync の最大待機時間。死んだ/遅いリレーがあっても取得が止まらない
+export const QUERY_MAX_WAIT_MS = 6000
 ```
+
+damus が 503（2026-12 時点）、nos.lol が #t:mypace を保持していない問題への対策として、実データを持つ nostr.mom / nostr.oxtr.dev / yabu.me / relay.nostr.wirednet.jp を追加した（#100）。API 側の `ALL_RELAYS` / `GENERAL_RELAYS`（apps/api/src/constants.ts）にも同じリレーを追記している。
 
 ### 用途別リレー使い分け
 
@@ -175,11 +187,12 @@ export const GENERAL_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol']
 |------|--------|------|
 | fetchTimeline | SEARCH_RELAYS | #t + NIP-50検索が必要 |
 | fetchUserEvents | SEARCH_RELAYS | #t + NIP-50検索が必要 |
+| fetchTimeline（検索語なし） | GENERAL_RELAYS | #t フィルタのみ。検索語があるときだけ SEARCH_RELAYS |
 | fetchProfiles | GENERAL_RELAYS | authorsフィルタ対応 |
 | fetchEventById | GENERAL_RELAYS | idsフィルタ対応 |
 | fetchEventsByIds | GENERAL_RELAYS | idsフィルタ対応 |
 | fetchEventMetadata | GENERAL_RELAYS | #eフィルタ対応（リアクション/リプライ/リポスト取得） |
-| publishEvent | RELAYS（両方） | 全リレーに投稿を配信 |
+| publishEvent | RELAYS（SEARCH_RELAYS + GENERAL_RELAYS 全部） | 全リレーに投稿を配信 |
 
 ### リレー対応状況（2026年1月調査）
 
@@ -188,8 +201,9 @@ export const GENERAL_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol']
 | search.nos.today | ⚠️ | ⚠️ | ✅ | ❌(0件) | タイムライン/検索用。**authors があると #t を無視**（詳細は下記） |
 | relay.nostr.band | ✅ | ✅ | ✅ | ✅ | 全機能対応だが502エラー（復旧待ち） |
 | nostr.wine | ❌無視 | ✅ | ✅ | - | #tを送っても一般投稿を返す |
-| relay.damus.io | ✅ | ✅ | ❌エラー | ✅ | メタデータ用（NIP-50非対応） |
-| nos.lol | ✅ | ✅ | ❌エラー | ✅ | メタデータ用（NIP-50非対応） |
+| relay.damus.io | ✅ | ✅ | ❌エラー | ✅ | メタデータ用（NIP-50非対応）。2026-12 は WebSocket 503 |
+| nos.lol | ✅ | ✅ | ❌エラー | ✅ | メタデータ用（NIP-50非対応）。#t:mypace の保持は0件（2026-12実測） |
+| nostr.mom / nostr.oxtr.dev / yabu.me / relay.nostr.wirednet.jp | ✅ | ✅ | - | - | #t:mypace の過去投稿を保持（2026-12実測、#100） |
 
 **search.nos.today の詳細な挙動**:
 - `#t` 単体: ✅ 動作する
@@ -212,7 +226,7 @@ export const GENERAL_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol']
 
 **検索では絶対に SEARCH_RELAYS（NIP-50対応リレー）を使用すること**:
 - 古い記事を検索するには NIP-50 の全文検索が必須
-- GENERAL_RELAYS（damus, nos.lol）は NIP-50 非対応で検索できない
+- GENERAL_RELAYS（damus, nos.lol 等）は NIP-50 非対応で検索できない
 - 検索リレー以外を使うと、limit で取得した最新データの中からしかフィルタできない
 
 **search.nos.today の挙動（重要）**:

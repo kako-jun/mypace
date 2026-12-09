@@ -47,10 +47,22 @@ export const ALL_RELAYS = [
   'wss://relay.nostr.band',
   'wss://nostr.wine',
   'wss://relay.snort.social',
+  'wss://nostr.mom',
+  'wss://nostr.oxtr.dev',
+  'wss://yabu.me',
+  'wss://relay.nostr.wirednet.jp',
 ]
 
 // General relays for non-timeline queries
-export const GENERAL_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.nostr.band']
+export const GENERAL_RELAYS = [
+  'wss://relay.damus.io',
+  'wss://nos.lol',
+  'wss://relay.nostr.band',
+  'wss://nostr.mom',
+  'wss://nostr.oxtr.dev',
+  'wss://yabu.me',
+  'wss://relay.nostr.wirednet.jp',
+]
 
 export const CACHE_CLEANUP_PROBABILITY = 0.01 // 1%の確率でOGPキャッシュクリーンアップ
 

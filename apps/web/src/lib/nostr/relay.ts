@@ -5,6 +5,7 @@ import {
   RELAYS,
   SEARCH_RELAYS,
   GENERAL_RELAYS,
+  QUERY_MAX_WAIT_MS,
   MYPACE_TAG,
   KIND_NOTE,
   KIND_REPOST,
@@ -172,7 +173,7 @@ export async function fetchTimeline(options: FetchTimelineOptions = {}): Promise
 
     const useSearchRelays = !!searchQuery
     const tagRelays = useSearchRelays ? SEARCH_RELAYS : GENERAL_RELAYS
-    const tagEvents = await p.querySync(tagRelays, tagFilter)
+    const tagEvents = await p.querySync(tagRelays, tagFilter, { maxWait: QUERY_MAX_WAIT_MS })
     allRawEvents.push(...tagEvents)
 
     // 2回目: okTagsがある場合、本文内の#tagも検索（NIP-50）
@@ -188,7 +189,7 @@ export async function fetchTimeline(options: FetchTimelineOptions = {}): Promise
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       ;(searchFilter as any).search = fullSearchQuery
 
-      const searchEvents = await p.querySync(SEARCH_RELAYS, searchFilter)
+      const searchEvents = await p.querySync(SEARCH_RELAYS, searchFilter, { maxWait: QUERY_MAX_WAIT_MS })
       allRawEvents.push(...searchEvents)
     }
 
@@ -325,7 +326,7 @@ export async function fetchUserEvents(
 
     const useSearchRelays = !!searchQuery
     const tagRelays = useSearchRelays ? SEARCH_RELAYS : GENERAL_RELAYS
-    const tagEvents = await p.querySync(tagRelays, tagFilter)
+    const tagEvents = await p.querySync(tagRelays, tagFilter, { maxWait: QUERY_MAX_WAIT_MS })
     allRawEvents.push(...tagEvents)
 
     // 2回目: tagsがある場合、本文内の#tagも検索（NIP-50）
@@ -341,7 +342,7 @@ export async function fetchUserEvents(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       ;(searchFilter as any).search = fullSearchQuery
 
-      const searchEvents = await p.querySync(SEARCH_RELAYS, searchFilter)
+      const searchEvents = await p.querySync(SEARCH_RELAYS, searchFilter, { maxWait: QUERY_MAX_WAIT_MS })
       allRawEvents.push(...searchEvents)
     }
 
@@ -405,7 +406,7 @@ export async function fetchProfiles(pubkeys: string[]): Promise<Record<string, P
       authors: pubkeys,
     }
 
-    const events = await p.querySync(GENERAL_RELAYS, filter)
+    const events = await p.querySync(GENERAL_RELAYS, filter, { maxWait: QUERY_MAX_WAIT_MS })
 
     // 各pubkeyの最新プロフィールを取得
     const latestByPubkey: Record<string, NostrEvent> = {}
@@ -464,7 +465,7 @@ export async function fetchEventById(eventId: string): Promise<Event | null> {
       ids: [eventId],
     }
 
-    const events = await p.querySync(GENERAL_RELAYS, filter)
+    const events = await p.querySync(GENERAL_RELAYS, filter, { maxWait: QUERY_MAX_WAIT_MS })
     if (events.length > 0) {
       return toEvent(events[0])
     }
@@ -487,7 +488,7 @@ export async function fetchEventsByIds(eventIds: string[]): Promise<Record<strin
       ids: eventIds,
     }
 
-    const events = await p.querySync(GENERAL_RELAYS, filter)
+    const events = await p.querySync(GENERAL_RELAYS, filter, { maxWait: QUERY_MAX_WAIT_MS })
     for (const e of events) {
       result[e.id] = toEvent(e)
     }
@@ -570,7 +571,7 @@ export async function fetchEventMetadata(
       '#e': eventIds,
     }
 
-    const events = await p.querySync(GENERAL_RELAYS, filter)
+    const events = await p.querySync(GENERAL_RELAYS, filter, { maxWait: QUERY_MAX_WAIT_MS })
 
     // リアクションをイベントごとにグループ化し、ユーザーごとに最新のみ保持
     const reactionsByEvent = new Map<
@@ -712,7 +713,7 @@ export async function fetchUserMagazines(pubkey: string): Promise<Magazine[]> {
       '#t': [MAGAZINE_TAG],
     }
 
-    const events = await p.querySync(GENERAL_RELAYS, filter)
+    const events = await p.querySync(GENERAL_RELAYS, filter, { maxWait: QUERY_MAX_WAIT_MS })
 
     // d-tagでグループ化し、各dタグの最新イベントのみを保持（replaceable event）
     const latestByDTag: Record<string, NostrEvent> = {}
@@ -753,7 +754,7 @@ export async function fetchMagazineBySlug(pubkey: string, slug: string): Promise
       '#d': [slug],
     }
 
-    const events = await p.querySync(GENERAL_RELAYS, filter)
+    const events = await p.querySync(GENERAL_RELAYS, filter, { maxWait: QUERY_MAX_WAIT_MS })
 
     if (events.length === 0) return null
 
