@@ -15,7 +15,9 @@
     "format": "prettier --write '**/*.{ts,tsx}'",
     "format:check": "prettier --check '**/*.{ts,tsx}'",
     "typecheck": "pnpm -r typecheck",
-    "prepare": "husky"
+    "prepare": "husky",
+    "backup:nostr": "pnpm -C apps/api backup:nostr",
+    "test:backup": "pnpm -C apps/api test:backup"
   },
   "lint-staged": {
     "**/*.{ts,tsx}": [
