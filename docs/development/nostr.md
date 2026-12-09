@@ -166,7 +166,9 @@ tags: [
 export const SEARCH_RELAYS = ['wss://search.nos.today']
 
 // 通常タイムライン/メタデータ/プロフィール用リレー（#t, #e, authors対応）
+// 先頭は archive relay（#102、保管用）
 export const GENERAL_RELAYS = [
+  'wss://nostr-keep-relay.kako-jun.workers.dev',
   'wss://relay.damus.io',
   'wss://nos.lol',
   'wss://nostr.mom',
@@ -180,6 +182,16 @@ export const QUERY_MAX_WAIT_MS = 6000
 ```
 
 damus が 503（2026-12 時点）、nos.lol が #t:mypace を保持していない問題への対策として、実データを持つ nostr.mom / nostr.oxtr.dev / yabu.me / relay.nostr.wirednet.jp を追加した（#100）。API 側の `ALL_RELAYS` / `GENERAL_RELAYS`（apps/api/src/constants.ts）は、実データを持つリレーを先頭に並べ替え、`RELAY_COUNT=4`（wrangler.toml）で先頭4件（nostr.mom / nostr.oxtr.dev / yabu.me / wirednet.jp）を使う。`RELAY_COUNT` は先頭N件方式のため、順序が実効リレーを決める。
+
+#### archive relay（#102 段階3）
+
+自前の保管用リレー（Cloudflare Workers 上、URL は `ARCHIVE_RELAY` 定数）を `GENERAL_RELAYS`（読み出し）と `RELAYS`（投稿先）の先頭に置く。API 側も `ALL_RELAYS` / `GENERAL_RELAYS` の先頭に置き、`RELAY_COUNT=5`（archive relay + 実データを持つ公開4件）とした。
+
+- **タグ付き投稿のみ受け付ける**: `#t:mypace` / `#t:hanoba` の投稿と、その投稿者の kind 0 だけ。それ以外（リアクション、削除、まだ投稿していない人のプロフィール、マガジン等）は拒否される。一般公開はしない
+- **拒否は失敗にしない**: `publishEvent` は `Promise.any` で、いずれか1つのリレーが受理すれば成功。archive relay の拒否はエラー表示にならない（全リレー拒否のときだけ失敗）。MyPace の投稿・リプライ・リポストはすべて `t:mypace` タグ付き
+- **共有リンクのリレーヒントには含めない**（nevent/nprofile の relays に入れない）
+- **タグなしイベントを扱う API 処理は `PUBLIC_RELAYS` を使う**（reporter.ts / magazine.ts）。archive relay 先頭の `GENERAL_RELAYS[0]` を使うと拒否・空振りする
+- 取得済みデータの退避・再投入は [nostr-backup.md](./nostr-backup.md)
 
 ### 用途別リレー使い分け
 
@@ -203,6 +215,7 @@ damus が 503（2026-12 時点）、nos.lol が #t:mypace を保持していな�
 | nostr.wine | ❌無視 | ✅ | ✅ | - | #tを送っても一般投稿を返す |
 | relay.damus.io | ✅ | ✅ | ❌エラー | ✅ | メタデータ用（NIP-50非対応）。2026-12 は WebSocket 503 |
 | nos.lol | ✅ | ✅ | ❌エラー | ✅ | メタデータ用（NIP-50非対応）。#t:mypace の保持は0件（2026-12実測） |
+| archive relay | ✅ | ✅ | - | - | #t:mypace / #t:hanoba の投稿とその投稿者の kind 0 のみ受理（保管用・非公開運用） |
 | nostr.mom / nostr.oxtr.dev / yabu.me / relay.nostr.wirednet.jp | ✅ | ✅ | - | - | #t:mypace の過去投稿を保持（2026-12実測、#100） |
 
 **search.nos.today の詳細な挙動**:
