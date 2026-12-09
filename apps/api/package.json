@@ -7,7 +7,9 @@
     "dev": "wrangler dev --port 8787",
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
-    "generate-vapid": "npx tsx scripts/generate-vapid-keys.ts"
+    "generate-vapid": "npx tsx scripts/generate-vapid-keys.ts",
+    "backup:nostr": "tsx scripts/backup-nostr/main.ts",
+    "test:backup": "tsx --test scripts/backup-nostr/lib.test.ts"
   },
   "dependencies": {
     "@noble/hashes": "^2.0.1",

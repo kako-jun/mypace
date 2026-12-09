@@ -11,6 +11,7 @@ MY PACEの技術ドキュメントです。
 - [アーキテクチャ](./architecture.md) - システム構成図、データフロー
 - [Nostr統合](./nostr.md) - 認証、イベント、NIP対応
 - [ブラウザ通信マップ](./network-communications.md) - ブラウザから発生する全ネットワーク通信の一覧
+- [Nostrバックアップ](./nostr-backup.md) - 公開リレーの投稿を手元にNDJSONで保存するスクリプト
 
 ## デプロイ・運用
 
