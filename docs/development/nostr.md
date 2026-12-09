@@ -179,7 +179,7 @@ export const GENERAL_RELAYS = [
 export const QUERY_MAX_WAIT_MS = 6000
 ```
 
-damus が 503（2026-12 時点）、nos.lol が #t:mypace を保持していない問題への対策として、実データを持つ nostr.mom / nostr.oxtr.dev / yabu.me / relay.nostr.wirednet.jp を追加した（#100）。API 側の `ALL_RELAYS` / `GENERAL_RELAYS`（apps/api/src/constants.ts）にも同じリレーを追記している。
+damus が 503（2026-12 時点）、nos.lol が #t:mypace を保持していない問題への対策として、実データを持つ nostr.mom / nostr.oxtr.dev / yabu.me / relay.nostr.wirednet.jp を追加した（#100）。API 側の `ALL_RELAYS` / `GENERAL_RELAYS`（apps/api/src/constants.ts）は、実データを持つリレーを先頭に並べ替え、`RELAY_COUNT=4`（wrangler.toml）で先頭4件（nostr.mom / nostr.oxtr.dev / yabu.me / wirednet.jp）を使う。`RELAY_COUNT` は先頭N件方式のため、順序が実効リレーを決める。
 
 ### 用途別リレー使い分け
 

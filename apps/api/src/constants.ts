@@ -40,28 +40,30 @@ export const KIND_MAGAZINE = 30001 // NIP-51 Public Sets (used for magazines)
 // Magazine
 export const MAGAZINE_TAG = 'mypace-magazine'
 
-// 全リレーリスト（環境変数RELAY_COUNTで使用数を制御）
+// 全リレーリスト（環境変数RELAY_COUNTで先頭N件を使用）
+// 先頭ほど優先。#100: damus は WebSocket 503、nos.lol は #t:mypace を保持していないため、
+// 実データを持つリレーを先頭に置く（RELAY_COUNT は先頭N件方式なので順序が実効リレーを決める）
 export const ALL_RELAYS = [
+  'wss://nostr.mom',
+  'wss://nostr.oxtr.dev',
+  'wss://yabu.me',
+  'wss://relay.nostr.wirednet.jp',
   'wss://relay.damus.io',
   'wss://nos.lol',
   'wss://relay.nostr.band',
   'wss://nostr.wine',
   'wss://relay.snort.social',
+]
+
+// General relays for non-timeline queries（先頭を優先して使う: reporter.ts / magazine.ts）
+export const GENERAL_RELAYS = [
   'wss://nostr.mom',
   'wss://nostr.oxtr.dev',
   'wss://yabu.me',
   'wss://relay.nostr.wirednet.jp',
-]
-
-// General relays for non-timeline queries
-export const GENERAL_RELAYS = [
   'wss://relay.damus.io',
   'wss://nos.lol',
   'wss://relay.nostr.band',
-  'wss://nostr.mom',
-  'wss://nostr.oxtr.dev',
-  'wss://yabu.me',
-  'wss://relay.nostr.wirednet.jp',
 ]
 
 export const CACHE_CLEANUP_PROBABILITY = 0.01 // 1%の確率でOGPキャッシュクリーンアップ
