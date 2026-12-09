@@ -3,7 +3,7 @@ import { finalizeEvent, getPublicKey } from 'nostr-tools/pure'
 import { nip19 } from 'nostr-tools'
 import type { Bindings } from '../../types'
 import { getCurrentTimestamp, normalizeUrl, isValidUrl } from '../../utils'
-import { TIMEOUT_MS_FETCH, GENERAL_RELAYS, TIMEOUT_MS_RELAY, MYPACE_TAG } from '../../constants'
+import { TIMEOUT_MS_FETCH, PUBLIC_RELAYS, TIMEOUT_MS_RELAY, MYPACE_TAG } from '../../constants'
 
 const reporter = new Hono<{ Bindings: Bindings }>()
 
@@ -78,7 +78,7 @@ async function fetchOgp(url: string): Promise<OgpData | null> {
 
 // Query relays for existing quote by reporter pubkey and URL
 async function findExistingQuote(reporterPubkey: string, normalizedUrl: string): Promise<NostrEvent | null> {
-  const relay = GENERAL_RELAYS[0] // Use first relay for queries
+  const relay = PUBLIC_RELAYS[0] // Use first public relay (archive relay rejects untagged posts) for queries
 
   try {
     const ws = new WebSocket(relay)
@@ -130,7 +130,7 @@ async function findExistingQuote(reporterPubkey: string, normalizedUrl: string):
 
 // Publish event to relays
 async function publishToRelays(event: NostrEvent): Promise<boolean> {
-  const relays = GENERAL_RELAYS.slice(0, 2) // Use first 2 relays
+  const relays = PUBLIC_RELAYS.slice(0, 2) // Use first 2 public relays
 
   const publishPromises = relays.map(async (relay) => {
     try {

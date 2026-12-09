@@ -9,7 +9,7 @@
 ```
 Browser (React SPA)
   │
-  ├──[WebSocket]── Nostr Relays (GENERAL_RELAYS: relay.damus.io, nos.lol, nostr.mom, nostr.oxtr.dev, yabu.me, relay.nostr.wirednet.jp)
+  ├──[WebSocket]── Nostr Relays (GENERAL_RELAYS: archive relay（タグ付き投稿のみ・保管用）, relay.damus.io, nos.lol, nostr.mom, nostr.oxtr.dev, yabu.me, relay.nostr.wirednet.jp)
   │                  querySync: タイムライン, プロフィール, メタデータ取得
   │                  publish:   投稿, リアクション, 削除
   │

@@ -74,7 +74,7 @@ npx wrangler secret put VAPID_PRIVATE_KEY
 ```toml
 [vars]
 DISABLE_CACHE = "0"          # OGPキャッシュ有効
-RELAY_COUNT = "4"            # 使用リレー数（ALL_RELAYS 先頭N件）
+RELAY_COUNT = "5"            # 使用リレー数（ALL_RELAYS 先頭N件: archive relay + 公開4件）
 VAPID_SUBJECT = "https://mypace.llll-ll.com"  # Web Push送信者識別子
 
 [ai]

@@ -40,10 +40,16 @@ export const KIND_MAGAZINE = 30001 // NIP-51 Public Sets (used for magazines)
 // Magazine
 export const MAGAZINE_TAG = 'mypace-magazine'
 
+// archive relay（#102）: #t:mypace / #t:hanoba の投稿とその投稿者の kind 0 だけを受け付ける保管用。
+// 一般公開はしない。タグなしイベント（NPC の引用・マガジン等）は拒否されるため、
+// それらを扱う処理は PUBLIC_RELAYS を使うこと。
+export const ARCHIVE_RELAY = 'wss://nostr-keep-relay.kako-jun.workers.dev'
+
 // 全リレーリスト（環境変数RELAY_COUNTで先頭N件を使用）
 // 先頭ほど優先。#100: damus は WebSocket 503、nos.lol は #t:mypace を保持していないため、
 // 実データを持つリレーを先頭に置く（RELAY_COUNT は先頭N件方式なので順序が実効リレーを決める）
 export const ALL_RELAYS = [
+  ARCHIVE_RELAY,
   'wss://nostr.mom',
   'wss://nostr.oxtr.dev',
   'wss://yabu.me',
@@ -55,8 +61,8 @@ export const ALL_RELAYS = [
   'wss://relay.snort.social',
 ]
 
-// General relays for non-timeline queries（先頭を優先して使う: reporter.ts / magazine.ts）
-export const GENERAL_RELAYS = [
+// 公開リレー（タグ制限なし）。reporter.ts / magazine.ts はタグなしイベントを扱うためこちらを使う
+export const PUBLIC_RELAYS = [
   'wss://nostr.mom',
   'wss://nostr.oxtr.dev',
   'wss://yabu.me',
@@ -65,6 +71,9 @@ export const GENERAL_RELAYS = [
   'wss://nos.lol',
   'wss://relay.nostr.band',
 ]
+
+// General relays for non-timeline queries（先頭は archive relay）
+export const GENERAL_RELAYS = [ARCHIVE_RELAY, ...PUBLIC_RELAYS]
 
 export const CACHE_CLEANUP_PROBABILITY = 0.01 // 1%の確率でOGPキャッシュクリーンアップ
 

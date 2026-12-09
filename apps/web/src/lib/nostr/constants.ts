@@ -20,7 +20,15 @@ export const SEARCH_RELAYS = ['wss://search.nos.today']
 // 通常タイムライン/メタデータ/プロフィール用リレー（#t, #e, authors対応）
 // damus は WebSocket 503、nos.lol は #t:mypace を保持していない時期があるため、
 // 実データを持ち書込制限のない日本/汎用リレーを併記して単一障害点を避ける
+//
+// 先頭は archive relay（#102）。#t:mypace / #t:hanoba の投稿と、その投稿者の kind 0 だけを
+// 受け付ける保管用リレーで、一般公開はしない。タグなしイベント（リアクション・削除・
+// 未投稿者のプロフィール等）は拒否されるが、publish は Promise.any なので他のリレーが
+// 受理すれば成功扱い。共有リンクのリレーヒント(nevent/nprofile)には含めないこと。
+export const ARCHIVE_RELAY = 'wss://nostr-keep-relay.kako-jun.workers.dev'
+
 export const GENERAL_RELAYS = [
+  ARCHIVE_RELAY,
   'wss://relay.damus.io',
   'wss://nos.lol',
   'wss://nostr.mom',

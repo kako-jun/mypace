@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { nip19 } from 'nostr-tools'
 import type { Bindings } from '../types'
 import { getCurrentTimestamp } from '../utils'
-import { GENERAL_RELAYS, KIND_MAGAZINE } from '../constants'
+import { PUBLIC_RELAYS, KIND_MAGAZINE } from '../constants'
 
 const magazine = new Hono<{ Bindings: Bindings }>()
 
@@ -41,7 +41,7 @@ async function _fetchMagazine(pubkey: string, slug: string): Promise<MagazineDat
     }
 
     // Use a simple fetch to relay for Kind 30001
-    const relayUrl = GENERAL_RELAYS[0].replace('wss://', 'https://').replace('ws://', 'http://')
+    const relayUrl = PUBLIC_RELAYS[0].replace('wss://', 'https://').replace('ws://', 'http://')
 
     const response = await fetch(relayUrl, {
       method: 'POST',
