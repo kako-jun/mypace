@@ -10,7 +10,7 @@
  */
 import { verifyEvent } from 'nostr-tools/pure'
 import { homedir } from 'node:os'
-import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync, realpathSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -55,8 +55,16 @@ function parseOut(): string {
 }
 
 function assertOutsideRepo(out: string) {
-  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
-  if (out === repoRoot || out.startsWith(repoRoot + sep)) {
+  const repoRoot = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../../..'))
+  // Resolve symlinks via the nearest existing ancestor so a link into the repo cannot bypass the check.
+  let probe = out
+  const rest: string[] = []
+  while (!existsSync(probe) && dirname(probe) !== probe) {
+    rest.unshift(probe.slice(dirname(probe).length + 1))
+    probe = dirname(probe)
+  }
+  const real = join(realpathSync(probe), ...rest)
+  if (real === repoRoot || real.startsWith(repoRoot + sep)) {
     throw new Error(`refusing to write inside the repo (${out}); pick a directory outside it`)
   }
 }
