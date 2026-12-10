@@ -1,6 +1,19 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mergeEvents, paginate, countByTag, hasWantedTag, parseNdjson, toNdjson, type NostrEvent } from './lib.ts'
+import {
+  mergeEvents,
+  paginate,
+  countByTag,
+  hasWantedTag,
+  parseNdjson,
+  toNdjson,
+  addressOf,
+  chunk,
+  deletesStored,
+  buildSummary,
+  keepDeletions,
+  type NostrEvent,
+} from './lib.ts'
 
 let n = 0
 const ev = (over: Partial<NostrEvent> = {}): NostrEvent => ({
@@ -102,4 +115,62 @@ test('tag helpers and ndjson roundtrip', () => {
     parseNdjson(toNdjson([a, b]) + 'garbage\n').map((e) => e.id),
     [a.id, b.id]
   )
+})
+
+test('addressOf: only addressable kinds, d defaults to empty', () => {
+  assert.equal(addressOf(ev({ kind: 30023, tags: [['d', 'x']] })), '30023:pk1:x')
+  assert.equal(addressOf(ev({ kind: 30001, tags: [] })), '30001:pk1:')
+  assert.equal(addressOf(ev({ kind: 1 })), null)
+})
+
+test('chunk splits into batches', () => {
+  assert.deepEqual(chunk([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]])
+  assert.deepEqual(chunk([], 2), [])
+})
+
+test('deletesStored: e needs same-owner stored id, a needs stored address of the signer', () => {
+  const owners = new Map([['p1', 'pk1']])
+  const addrs = new Set(['30023:pk1:x'])
+  const del = (tags: string[][], pubkey = 'pk1') => ev({ kind: 5, pubkey, tags })
+  assert.equal(deletesStored(del([['e', 'p1']]), owners, addrs), true)
+  assert.equal(deletesStored(del([['e', 'p1']], 'evil'), owners, addrs), false)
+  assert.equal(deletesStored(del([['e', 'other']]), owners, addrs), false)
+  assert.equal(deletesStored(del([['a', '30023:pk1:x']]), owners, addrs), true)
+  assert.equal(deletesStored(del([['a', '30023:pk1:y']]), owners, addrs), false)
+  assert.equal(deletesStored(del([['a', '30023:pk1:x']], 'evil'), owners, addrs), false)
+  assert.equal(deletesStored(ev({ kind: 1, tags: [['e', 'p1']] }), owners, addrs), false)
+})
+
+test('kind 5 merges idempotently and is not counted as a post', () => {
+  const d = ev({ id: 'd1', kind: 5, tags: [['e', 'p1']], created_at: 50 })
+  const first = mergeEvents([ev({ id: 'p1' })], [d])
+  const second = mergeEvents(first.events, [{ ...d }])
+  assert.equal(second.added, 0)
+  assert.equal(second.events.length, 2)
+  const s = buildSummary({ relays: [], events: second.events, invalid: 0, added: 0 })
+  assert.equal(s.totals.posts, 1)
+  assert.equal(s.totals.byKind['5'], 1)
+})
+
+test('keepDeletions keeps non-kind-5, drops unrelated or badly signed kind 5', () => {
+  const owners = new Map([['p1', 'pk1']])
+  const post = ev({ id: 'x' })
+  const good = ev({ id: 'g', kind: 5, tags: [['e', 'p1']] })
+  const unrelated = ev({ id: 'u', kind: 5, tags: [['e', 'zzz']] })
+  const foreign = ev({ id: 'f', kind: 5, pubkey: 'evil', tags: [['e', 'p1']] })
+  const badSig = ev({ id: 'b', kind: 5, tags: [['e', 'p1']] })
+  const out = keepDeletions([post, good, unrelated, foreign, badSig], owners, new Set(), (e) => e.id !== 'b')
+  assert.deepEqual(
+    out.map((e) => e.id),
+    ['x', 'g']
+  )
+})
+
+test('paginate walks past a full page of kind 5 (more matches than the relay limit)', async () => {
+  const all = Array.from({ length: 5 }, (_, i) => ev({ id: `k${i}`, kind: 5, created_at: 100 - i }))
+  const limit = 2
+  const r = await paginate(async (until) => ({
+    events: all.filter((e) => until === undefined || e.created_at <= until).slice(0, limit),
+  }))
+  assert.equal(r.events.length, 5)
 })
