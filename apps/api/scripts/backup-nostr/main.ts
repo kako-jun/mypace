@@ -18,7 +18,7 @@ import {
   POST_KINDS,
   addressOf,
   chunk,
-  deletesStored,
+  keepDeletions,
   TAGS,
   buildSummary,
   hasWantedTag,
@@ -133,17 +133,27 @@ async function fetchProfiles(st: RelayState, authors: string[]) {
 /** Ask one relay for kind 5 that reference stored posts: `#e` by id, `#a` by address of addressable events. */
 async function fetchDeletions(st: RelayState, ids: string[], addrs: string[]) {
   if (!st.conn || st.search || st.status === 'skipped') return
+  const conn = st.conn
   const queries: Array<Record<string, unknown>> = [
     ...chunk(ids, DELETION_BATCH).map((b) => ({ '#e': b })),
     ...chunk(addrs, DELETION_BATCH).map((b) => ({ '#a': b })),
   ]
   for (const q of queries) {
-    const res = await st.conn.req({ kinds: [DELETE_KIND], ...q, limit: LIMIT })
-    st.events.push(...res.events.filter((e) => e.kind === DELETE_KIND))
-    if (res.error) {
+    // A batch can match more than LIMIT kind 5 events; walk back with `until` until nothing new comes.
+    const r = await paginate(async (until) => {
+      const res = await conn.req({
+        kinds: [DELETE_KIND],
+        ...q,
+        limit: LIMIT,
+        ...(until !== undefined ? { until } : {}),
+      })
+      return { events: res.events.filter((e) => e.kind === DELETE_KIND), error: res.error }
+    })
+    st.events.push(...r.events)
+    if (r.error) {
       if (st.status === 'ok') {
         st.status = 'partial'
-        st.reason = `deletions: ${res.error}`
+        st.reason = `deletions: ${r.error}`
       }
       return
     }
@@ -214,12 +224,17 @@ async function main() {
         const wanted = new Set(authors)
         st.events = st.events.filter((e) => e.kind !== 0 || (wanted.has(e.pubkey) && isValid(e)))
         console.log(`[profiles] ${st.url}: +${st.events.length - before}`)
-        const beforeDel = st.events.length
-        await fetchDeletions(st, [...idOwner.keys()], [...addrs])
-        st.events = st.events.filter((e) => e.kind !== DELETE_KIND || (deletesStored(e, idOwner, addrs) && isValid(e)))
-        console.log(`[deletions] ${st.url}: +${st.events.length - beforeDel}`)
       } catch (e) {
         console.log(`[profiles] ${st.url}: error ${(e as Error).message}`)
+      }
+      // Independent of the profile step: a profile failure must not skip deletions.
+      try {
+        const before = st.events.length
+        await fetchDeletions(st, [...idOwner.keys()], [...addrs])
+        st.events = keepDeletions(st.events, idOwner, addrs, isValid)
+        console.log(`[deletions] ${st.url}: +${st.events.length - before}`)
+      } catch (e) {
+        console.log(`[deletions] ${st.url}: error ${(e as Error).message}`)
       } finally {
         st.conn?.close()
       }

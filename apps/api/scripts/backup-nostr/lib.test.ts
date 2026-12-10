@@ -11,6 +11,7 @@ import {
   chunk,
   deletesStored,
   buildSummary,
+  keepDeletions,
   type NostrEvent,
 } from './lib.ts'
 
@@ -149,4 +150,27 @@ test('kind 5 merges idempotently and is not counted as a post', () => {
   const s = buildSummary({ relays: [], events: second.events, invalid: 0, added: 0 })
   assert.equal(s.totals.posts, 1)
   assert.equal(s.totals.byKind['5'], 1)
+})
+
+test('keepDeletions keeps non-kind-5, drops unrelated or badly signed kind 5', () => {
+  const owners = new Map([['p1', 'pk1']])
+  const post = ev({ id: 'x' })
+  const good = ev({ id: 'g', kind: 5, tags: [['e', 'p1']] })
+  const unrelated = ev({ id: 'u', kind: 5, tags: [['e', 'zzz']] })
+  const foreign = ev({ id: 'f', kind: 5, pubkey: 'evil', tags: [['e', 'p1']] })
+  const badSig = ev({ id: 'b', kind: 5, tags: [['e', 'p1']] })
+  const out = keepDeletions([post, good, unrelated, foreign, badSig], owners, new Set(), (e) => e.id !== 'b')
+  assert.deepEqual(
+    out.map((e) => e.id),
+    ['x', 'g']
+  )
+})
+
+test('paginate walks past a full page of kind 5 (more matches than the relay limit)', async () => {
+  const all = Array.from({ length: 5 }, (_, i) => ev({ id: `k${i}`, kind: 5, created_at: 100 - i }))
+  const limit = 2
+  const r = await paginate(async (until) => ({
+    events: all.filter((e) => until === undefined || e.created_at <= until).slice(0, limit),
+  }))
+  assert.equal(r.events.length, 5)
 })

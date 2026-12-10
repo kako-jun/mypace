@@ -7,8 +7,10 @@
 ```bash
 pnpm backup:nostr                    # 既定の出力先 ~/nostr-backup/
 pnpm backup:nostr -- --out <dir>     # 出力先を指定
-pnpm test:backup                     # 純粋ロジック（重複排除・マージ・ページング）の単体テスト
+pnpm test:backup                     # 純粋ロジック（重複排除・マージ・ページング・kind 5 の絞り込み）の単体テスト
 ```
+
+`pnpm test:backup` は内部で `pnpm install` が走り `pnpm-workspace.yaml` を書き換えることがあります。コミットに含めず `git checkout pnpm-workspace.yaml` で戻すか、`cd apps/api && npx tsx --test scripts/backup-nostr/lib.test.ts` で直接実行してください。
 
 出力先は**リポジトリの外**でなければなりません（リポ内を指定すると中止します）。出力はコミットしません。
 
@@ -20,7 +22,7 @@ pnpm test:backup                     # 純粋ロジック（重複排除・マ�
 ## 動作
 
 - 取得対象: `kind` 1 / 6 / 30023 / 30001 のうち `#t` が `mypace` / `hanoba` / `plantstr` のもの。リレーの `limit` 上限に合わせ、`until` で遡ってページングし、新規が出なくなるまで続けます。続けて、取得した投稿者全員の kind 0（プロフィール）と、保存済み投稿への削除要求（kind 5、NIP-09）を取得します。
-- kind 5 は、保存済みイベントの id を `#e`、アドレス可能イベント（30001 / 30023）の座標 `kind:pubkey:d` を `#a` に入れ、100件ずつのバッチで問い合わせます。取得後に「`e` が同じ署名者の保存済み id を指す」または「`a` が同じ署名者の保存済み座標を指す」ものだけを残します（無関係な kind 5 は保存しません）。署名検証・id での重複排除・再実行時のマージは他の kind と同じで、`summary.json` の投稿数（`posts`）には kind 5 を含めず、`byKind["5"]` に出ます。
+- kind 5 は、保存済みイベントの id を `#e`、アドレス可能イベント（30001 / 30023）の座標 `kind:pubkey:d` を `#a` に入れ、100件ずつのバッチで問い合わせ、1バッチが `limit` を超えて一致しても `until` で遡って取り切ります（途中で失敗したリレーは `partial` として理由を記録）。取得後に「`e` が同じ署名者の保存済み id を指す」または「`a` が同じ署名者の保存済み座標を指す」ものだけを残します（無関係な kind 5 は保存しません）。署名検証・id での重複排除・再実行時のマージは他の kind と同じで、`summary.json` の投稿数（`posts`）には kind 5 を含めず、`byKind["5"]` に出ます。
 - `search.nos.today` は `#t` だけのフィルタを拒否するため、NIP-50 の `search` フィルタのみで問い合わせます。
 - 接続できない・503・タイムアウト（1リクエスト15秒）のリレーは理由を記録してスキップし、全体は失敗させません。
 - 署名が不正なイベントは捨てて件数を `invalidSignatures` に記録します。id で重複排除し、kind 0 / 30001 / 30023 は pubkey（と kind、d タグ）ごとに最新だけを残します。kind 1 / 6 はすべて残します。

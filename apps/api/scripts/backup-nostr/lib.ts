@@ -74,6 +74,16 @@ export function deletesStored(
   })
 }
 
+/** Drop kind 5 events that do not delete something we hold, or whose signature is invalid; keep everything else. */
+export function keepDeletions(
+  events: NostrEvent[],
+  idOwner: ReadonlyMap<string, string>,
+  addrs: ReadonlySet<string>,
+  isValid: (ev: NostrEvent) => boolean
+): NostrEvent[] {
+  return events.filter((e) => e.kind !== DELETE_KIND || (deletesStored(e, idOwner, addrs) && isValid(e)))
+}
+
 /** True when the event carries one of the wanted #t tags. */
 export function hasWantedTag(ev: NostrEvent, tags: readonly string[] = TAGS): boolean {
   return ev.tags.some((t) => t[0] === 't' && tags.includes((t[1] ?? '').toLowerCase()))
