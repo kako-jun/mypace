@@ -14,6 +14,7 @@ export interface NostrEvent {
 
 export const TAGS = ['mypace', 'hanoba', 'plantstr'] as const
 export const POST_KINDS = [1, 6, 30023, 30001] as const
+export const DELETE_KIND = 5
 const REPLACEABLE_KINDS = new Set([0, 30001, 30023])
 
 /** Key that identifies "the same logical event" for replaceable kinds; the id for everything else. */
@@ -41,6 +42,36 @@ export function mergeEvents(existing: NostrEvent[], incoming: NostrEvent[]): { e
   const existingIds = new Set(existing.map((e) => e.id))
   const added = events.filter((e) => !existingIds.has(e.id)).length
   return { events, added }
+}
+
+/** Address ("kind:pubkey:d") of an addressable event (30000-39999); null for any other kind. */
+export function addressOf(ev: NostrEvent): string | null {
+  if (ev.kind < 30000 || ev.kind >= 40000) return null
+  return `${ev.kind}:${ev.pubkey}:${ev.tags.find((t) => t[0] === 'd')?.[1] ?? ''}`
+}
+
+export function chunk<T>(items: T[], size: number): T[][] {
+  const out: T[][] = []
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
+  return out
+}
+
+/**
+ * True when a kind 5 deletes something we hold (NIP-09): an `e` tag naming a stored event id
+ * signed by the same pubkey, or an `a` tag naming a stored address of the same pubkey.
+ * `idOwner` maps stored event id -> pubkey; `addrs` is the set of stored addresses.
+ */
+export function deletesStored(
+  ev: NostrEvent,
+  idOwner: ReadonlyMap<string, string>,
+  addrs: ReadonlySet<string>
+): boolean {
+  if (ev.kind !== DELETE_KIND) return false
+  return ev.tags.some((t) => {
+    if (t[0] === 'e') return idOwner.get(t[1] ?? '') === ev.pubkey
+    if (t[0] === 'a') return (t[1] ?? '').split(':')[1] === ev.pubkey && addrs.has(t[1] ?? '')
+    return false
+  })
 }
 
 /** True when the event carries one of the wanted #t tags. */
@@ -142,7 +173,7 @@ export function buildSummary(args: {
   added: number
   now?: Date
 }) {
-  const posts = args.events.filter((e) => e.kind !== 0)
+  const posts = args.events.filter((e) => e.kind !== 0 && e.kind !== DELETE_KIND)
   const profiles = args.events.filter((e) => e.kind === 0)
   const ts = posts.map((e) => e.created_at)
   const authors = new Set(posts.map((e) => e.pubkey))

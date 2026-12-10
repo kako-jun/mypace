@@ -14,7 +14,11 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync, realpat
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
+  DELETE_KIND,
   POST_KINDS,
+  addressOf,
+  chunk,
+  deletesStored,
   TAGS,
   buildSummary,
   hasWantedTag,
@@ -45,6 +49,7 @@ const SEARCH_RELAYS = ['wss://search.nos.today']
 const LIMIT = 500
 const TIMEOUT_MS = 15000
 const PROFILE_BATCH = 100
+const DELETION_BATCH = 100
 
 function parseOut(): string {
   const i = process.argv.indexOf('--out')
@@ -125,6 +130,26 @@ async function fetchProfiles(st: RelayState, authors: string[]) {
   }
 }
 
+/** Ask one relay for kind 5 that reference stored posts: `#e` by id, `#a` by address of addressable events. */
+async function fetchDeletions(st: RelayState, ids: string[], addrs: string[]) {
+  if (!st.conn || st.search || st.status === 'skipped') return
+  const queries: Array<Record<string, unknown>> = [
+    ...chunk(ids, DELETION_BATCH).map((b) => ({ '#e': b })),
+    ...chunk(addrs, DELETION_BATCH).map((b) => ({ '#a': b })),
+  ]
+  for (const q of queries) {
+    const res = await st.conn.req({ kinds: [DELETE_KIND], ...q, limit: LIMIT })
+    st.events.push(...res.events.filter((e) => e.kind === DELETE_KIND))
+    if (res.error) {
+      if (st.status === 'ok') {
+        st.status = 'partial'
+        st.reason = `deletions: ${res.error}`
+      }
+      return
+    }
+  }
+}
+
 async function main() {
   const out = parseOut()
   assertOutsideRepo(out)
@@ -173,8 +198,11 @@ async function main() {
     existing,
     states.flatMap((s) => s.events)
   ).events
-  const authors = [...new Set(posts.filter((e) => e.kind !== 0).map((e) => e.pubkey))]
-  console.log(`authors: ${authors.length}; fetching kind 0 profiles`)
+  const stored = posts.filter((e) => e.kind !== 0 && e.kind !== DELETE_KIND)
+  const authors = [...new Set(stored.map((e) => e.pubkey))]
+  const idOwner = new Map(stored.map((e) => [e.id, e.pubkey]))
+  const addrs = new Set(stored.map(addressOf).filter((a): a is string => a !== null))
+  console.log(`authors: ${authors.length}; fetching kind 0 profiles and kind 5 deletions`)
 
   // Profiles are reported separately from post counts but share the relay's report.
   const postCounts = new Map(states.map((s) => [s.url, s.events.length]))
@@ -186,6 +214,10 @@ async function main() {
         const wanted = new Set(authors)
         st.events = st.events.filter((e) => e.kind !== 0 || (wanted.has(e.pubkey) && isValid(e)))
         console.log(`[profiles] ${st.url}: +${st.events.length - before}`)
+        const beforeDel = st.events.length
+        await fetchDeletions(st, [...idOwner.keys()], [...addrs])
+        st.events = st.events.filter((e) => e.kind !== DELETE_KIND || (deletesStored(e, idOwner, addrs) && isValid(e)))
+        console.log(`[deletions] ${st.url}: +${st.events.length - beforeDel}`)
       } catch (e) {
         console.log(`[profiles] ${st.url}: error ${(e as Error).message}`)
       } finally {
@@ -201,12 +233,16 @@ async function main() {
   const relays = states.map((st) => {
     const r = relayReport(
       st.url,
-      st.events.filter((e) => e.kind !== 0),
+      st.events.filter((e) => e.kind !== 0 && e.kind !== DELETE_KIND),
       st.status,
       st.reason
     )
     r.count = postCounts.get(st.url) ?? r.count
-    return { ...r, profiles: st.events.filter((e) => e.kind === 0).length }
+    return {
+      ...r,
+      profiles: st.events.filter((e) => e.kind === 0).length,
+      deletions: st.events.filter((e) => e.kind === DELETE_KIND).length,
+    }
   })
 
   const summary = buildSummary({ relays, events, invalid, added })
