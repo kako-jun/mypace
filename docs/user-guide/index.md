@@ -43,7 +43,7 @@
 表現の幅を広げる機能。
 
 - [お絵かき](./creative/drawing.md) - Splatoon風42秒ドローイング
-- [ボイスメモ](./creative/voice.md) - 10秒の音声録音
+- [ボイスメモ](./creative/voice.md) - 21秒の音声録音
 - [ステッカー](./creative/sticker.md) - 投稿にシールを貼る
 - [オーロラ](./creative/aurora.md) - カード背景のグラデーション
 - [スタイル](./creative/styles.md) - フォント・配置のカスタマイズ
