@@ -236,15 +236,145 @@ export function weightedLengthX(text: string): number {
   return weight + urls.length * X_URL_LENGTH
 }
 
+/** デフォルトで絵文字表示になるコードポイント（Emoji_Presentation） */
+const EMOJI_PRESENTATION_REGEX = /\p{Emoji_Presentation}/u
+
+/** 絵文字になり得る図形文字（Extended_Pictographic）。© ® ™ ♥ 等の単体記号も含むため、これだけでは emoji と決めない */
+const EXTENDED_PICTOGRAPHIC_REGEX = /\p{Extended_Pictographic}/u
+
+/** 肌色修飾子（Emoji_Modifier: U+1F3FB–U+1F3FF） */
+const EMOJI_MODIFIER_REGEX = /\p{Emoji_Modifier}/u
+
+/** 国旗の Regional Indicator（U+1F1E6–U+1F1FF） */
+const REGIONAL_INDICATOR_REGEX = /\p{Regional_Indicator}/u
+
+/** タグシーケンスのタグ文字（U+E0020–U+E007F。イングランド旗等の subdivision flag に使う） */
+const TAG_CHAR_REGEX = /[\u{E0020}-\u{E007F}]/u
+
+/** 結合文字全般（分解形の結合アクセント、VS16/VS15、U+20E3 等を含む） */
+const COMBINING_MARK_REGEX = /\p{M}/u
+
+/** キーキャップ絵文字の結合マーク（U+20E3）。数字・#・* 自体は絵文字でないため、これを含む書記素だけが絵文字になる */
+const KEYCAP_MARK = '\u20E3' // U+20E3 COMBINING ENCLOSING KEYCAP
+
+/** 絵文字表示の明示（U+FE0F VARIATION SELECTOR-16） */
+const VS16 = '\uFE0F'
+
+/** テキスト表示の明示（U+FE0E VARIATION SELECTOR-15） */
+const VS15 = '\uFE0E'
+
+/** ゼロ幅接合子（U+200D ZERO WIDTH JOINER） */
+const ZWJ_CHAR = '\u200D'
+
 /**
- * Threads の文字数（URL も本文と同じく実長で計上、CJK・単一絵文字=1字）
- * = 本文丸ごとの書記素数。
+ * 1書記素が emoji かどうか（Threads のバイト計上の対象か）。
+ *
+ * 定義（#92 レビュー S1 で確定）:
+ * - デフォルトテキスト表示の記号単体（© ® ™ ♥ ♠ ☀ ↩ など、Emoji_Presentation を持たず
+ *   VS16 も付かないもの）は emoji とみなさず、書記素1で計上する。
+ * - VS16（U+FE0F）が付いて絵文字表示が指定されたもの（©️ ❤️ 等、基底が Extended_Pictographic の
+ *   もの）は emoji として UTF-8 バイト数で計上する。数字・#・* に VS16 だけが付いたもの
+ *   （U+20E3 を伴わないもの）はキーキャップではないため emoji とみなさない。
+ * - VS15（U+FE0E、テキスト表示明示）が付いたものは emoji とみなさず書記素1で計上する。
+ * - Emoji_Presentation を持つコードポイント、肌色修飾子、国旗（Regional Indicator）、
+ *   キーキャップ（U+20E3）、ZWJ 絵文字シーケンス、タグシーケンスは emoji としてバイト計上する。
+ *
+ * 書記素単位で見るため、ZWJ シーケンス（👨‍👩‍👧‍👦）・肌色修飾子付き（👍🏽）・
+ * 国旗（🇯🇵）・キーキャップ（5️⃣）・タグシーケンス（イングランド旗）等の複合絵文字も
+ * 丸ごと1つの emoji として判定できる。
+ */
+export function isEmojiGrapheme(grapheme: string): boolean {
+  // VS15 でテキスト表示が明示されたものは、他の要素に優先して emoji とみなさない
+  if (grapheme.includes(VS15)) return false
+  if (grapheme.includes(KEYCAP_MARK)) return true
+  if (TAG_CHAR_REGEX.test(grapheme)) return true
+  if (REGIONAL_INDICATOR_REGEX.test(grapheme)) return true
+  if (EMOJI_MODIFIER_REGEX.test(grapheme)) return true
+  if (EMOJI_PRESENTATION_REGEX.test(grapheme)) return true
+  // 単体ではテキスト表示の記号も、VS16 が付いて絵文字表示が指定されれば emoji
+  if (grapheme.includes(VS16) && EXTENDED_PICTOGRAPHIC_REGEX.test(grapheme)) return true
+  return false
+}
+
+/**
+ * Intl.Segmenter 不在環境向けの threadsLength フォールバック。
+ * コードポイント列を簡易ルールで書記素クラスタに近似分割し、各クラスタに本体と同じ
+ * isEmojiGrapheme を適用する（本体と定義を共有するため、記号単体・VS15/VS16・キーキャップ・
+ * タグシーケンス等の扱いは本体と一致する）。
+ *
+ * 近似分割のルール:
+ * - 結合文字（\p{M}: 分解形の結合マーク・VS16/VS15・U+20E3）は直前のクラスタに付ける
+ * - タグ文字（U+E0020–U+E007F）と肌色修飾子は直前のクラスタに付ける
+ * - ZWJ は直前のクラスタに付け、ZWJ の前が Extended_Pictographic で後ろも
+ *   Extended_Pictographic の場合だけ後続も同じクラスタにする（UAX #29 GB11 の近似）
+ * - Regional Indicator は奇数個続いた直後だけ付けない（国旗のペア化）
+ * - CRLF は1クラスタとする
+ *
+ * 限界（フォールバックは近似であり、本体＝Intl.Segmenter と一致しないケースがある）:
+ * - ハングル字母（子音字母＋母音字母等）の結合クラスタは分割して数える
+ * - インド系文字の合字（子音＋ヴィラーマ＋子音）など、結合文字を介さない合字は分割して数える
+ * - 上記以外にも UAX #29 の全規則は再現していないため、稀な書記素では本体と乖離し得る
+ */
+function threadsLengthFallback(text: string): number {
+  let total = 0
+  let cluster: string[] = []
+  const flush = () => {
+    if (cluster.length === 0) return
+    const grapheme = cluster.join('')
+    total += isEmojiGrapheme(grapheme) ? utf8ByteLength(grapheme) : 1
+    cluster = []
+  }
+  for (const ch of Array.from(text)) {
+    if (cluster.length === 0) {
+      cluster.push(ch)
+      continue
+    }
+    const prev = cluster[cluster.length - 1]
+    let attach = false
+    if (COMBINING_MARK_REGEX.test(ch) || TAG_CHAR_REGEX.test(ch) || EMOJI_MODIFIER_REGEX.test(ch)) {
+      attach = true
+    } else if (ch === ZWJ_CHAR) {
+      attach = true
+    } else if (prev === ZWJ_CHAR) {
+      const beforeZwj = cluster.slice(0, -1).join('')
+      if (EXTENDED_PICTOGRAPHIC_REGEX.test(beforeZwj) && EXTENDED_PICTOGRAPHIC_REGEX.test(ch)) attach = true
+    } else if (REGIONAL_INDICATOR_REGEX.test(ch)) {
+      let trailingRi = 0
+      for (let i = cluster.length - 1; i >= 0 && REGIONAL_INDICATOR_REGEX.test(cluster[i]); i--) trailingRi++
+      if (trailingRi % 2 === 1) attach = true
+    } else if (ch === '\n' && prev === '\r') {
+      attach = true
+    }
+    if (attach) {
+      cluster.push(ch)
+    } else {
+      flush()
+      cluster.push(ch)
+    }
+  }
+  flush()
+  return total
+}
+
+/**
+ * Threads の文字数（URL も本文と同じく実長で計上）
+ * Meta 公式ルール: 500字上限のうち、emoji だけは UTF-8 バイト数で計上し、
+ * 基本テキストは書記素で計上する（CJK=1文字）。
+ * そのため ZWJ 絵文字 👨‍👩‍👧‍👦 は書記素では1だが、Threads では 25（UTF-8 バイト数）として数える。
  */
 export function threadsLength(text: string): number {
-  // Threads は t.co のようなURL短縮を持たず、URL も本文と同じく実長（書記素数）で
-  // 500字上限に計上される（Meta公式: 上限500・URL短縮の記載なし）。CJK=1文字。
-  // 注: emoji は本来 UTF-8バイト数で計上されるが（現状は書記素1で過小）、別Issue #92 で対応。
-  return graphemeCount(text)
+  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    const seg = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    let total = 0
+    for (const { segment } of seg.segment(text)) {
+      total += isEmojiGrapheme(segment) ? utf8ByteLength(segment) : 1
+    }
+    return total
+  }
+  // フォールバック: Intl.Segmenter 不在環境では簡易クラスタ分割で近似する（threadsLengthFallback）。
+  // 本体と同じ isEmojiGrapheme を使うため定義は一致するが、クラスタ分割が近似である都合上、
+  // ハングル字母の結合・インド系文字の合字などでは本体と乖離し得る（同関数のコメント参照）。
+  return threadsLengthFallback(text)
 }
 
 /**

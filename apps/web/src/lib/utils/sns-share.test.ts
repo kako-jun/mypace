@@ -4,6 +4,7 @@ import {
   utf8ByteLength,
   weightedLengthX,
   threadsLength,
+  isEmojiGrapheme,
   fitsWithinLimit,
   splitContentForSns,
   formatSplitParts,
@@ -194,9 +195,201 @@ describe('threadsLength: URL も実長で計上', () => {
     expect(threadsLength(s)).toBe(graphemeCount(s)) // 実測 45
   })
 
-  it('D3: ZWJ 家族絵文字 = 1 書記素（weighted 11 との対比）', () => {
-    expect(threadsLength('👨‍👩‍👧‍👦')).toBe(1)
+  it('D3: ZWJ 家族絵文字は emoji として UTF-8 バイト数 25 で計上（#92。書記素1・weighted 11 との対比）', () => {
+    expect(threadsLength('👨‍👩‍👧‍👦')).toBe(25)
+    expect(graphemeCount('👨‍👩‍👧‍👦')).toBe(1)
     expect(weightedLengthX('👨‍👩‍👧‍👦')).toBe(11)
+  })
+})
+
+// --- 以下 #92「Threads の emoji を UTF-8 バイト数で計上」分 ---
+// Meta 公式ルール: Threads の500字上限では emoji のみ UTF-8 バイト数、基本テキストは書記素（CJK=1）。
+describe('threadsLength: emoji は UTF-8 バイト数で計上 (#92)', () => {
+  it('M1: 単一 emoji 😀 = 4 バイト（書記素では1）', () => {
+    expect(threadsLength('😀')).toBe(4)
+    expect(graphemeCount('😀')).toBe(1)
+  })
+
+  it('M2: ZWJ ファミリー絵文字 👨‍👩‍👧‍👦 = 25 バイト', () => {
+    // 絵文字4つ×4バイト + ZWJ 3つ×3バイト = 16 + 9 = 25
+    expect(threadsLength('👨‍👩‍👧‍👦')).toBe(25)
+    expect(utf8ByteLength('👨‍👩‍👧‍👦')).toBe(25)
+  })
+
+  it('M3: スキントーン修飾 👍🏽 = 8 バイト（本体4 + 修飾子4）', () => {
+    expect(threadsLength('👍🏽')).toBe(8)
+  })
+
+  it('M4: 国旗 🇯🇵 = 8 バイト（Regional Indicator 2つ×4バイト）', () => {
+    expect(threadsLength('🇯🇵')).toBe(8)
+  })
+
+  it('M5: キーキャップ絵文字 = 7 バイト（基底1 + VS16 3 + U+20E3 3）', () => {
+    expect(threadsLength('5️⃣')).toBe(7)
+    expect(threadsLength('#️⃣')).toBe(7)
+  })
+
+  it('M6: VS16 付き絵文字 ❤️ = 6 バイト（U+2764 3 + VS16 3）', () => {
+    expect(threadsLength('❤️')).toBe(6)
+  })
+
+  it('M7: 非 emoji は書記素で計上（英・日本語・数字・記号）', () => {
+    expect(threadsLength('abc')).toBe(3)
+    expect(threadsLength('あいう')).toBe(3) // CJK=1
+    expect(threadsLength('5')).toBe(1) // 数字単体はキーキャップでないので非 emoji
+    expect(threadsLength('#')).toBe(1)
+    expect(threadsLength('')).toBe(0)
+  })
+
+  it('M8: 混在ケース（非 emoji は書記素、emoji はバイト数）', () => {
+    expect(threadsLength('あ😀い')).toBe(1 + 4 + 1) // 6
+    expect(threadsLength('Hello 👨‍👩‍👧‍👦!')).toBe(6 + 25 + 1) // 32
+    expect(threadsLength('旅行🇯🇵最高👍🏽')).toBe(2 + 8 + 2 + 8) // 20
+  })
+
+  it('M9: 上限判定の境界（emoji バイト計上で 500 ちょうど/超過）', () => {
+    expect(threadsLength('😀'.repeat(125))).toBe(500) // 4×125
+    expect(fitsWithinLimit('😀'.repeat(125), 'threads')).toBe(true)
+    expect(fitsWithinLimit('😀'.repeat(126), 'threads')).toBe(false) // 504
+    // ZWJ 絵文字込みの境界: あ×475 + 家族25 = 500 ちょうど
+    expect(fitsWithinLimit('あ'.repeat(475) + '👨‍👩‍👧‍👦', 'threads')).toBe(true)
+    expect(fitsWithinLimit('あ'.repeat(476) + '👨‍👩‍👧‍👦', 'threads')).toBe(false) // 501
+  })
+
+  it('M10: isEmojiGrapheme の判定', () => {
+    expect(isEmojiGrapheme('😀')).toBe(true)
+    expect(isEmojiGrapheme('👨‍👩‍👧‍👦')).toBe(true) // ZWJ シーケンス丸ごと
+    expect(isEmojiGrapheme('👍🏽')).toBe(true) // スキントーン
+    expect(isEmojiGrapheme('🇯🇵')).toBe(true) // 国旗
+    expect(isEmojiGrapheme('5️⃣')).toBe(true) // キーキャップ
+    expect(isEmojiGrapheme('あ')).toBe(false)
+    expect(isEmojiGrapheme('a')).toBe(false)
+    expect(isEmojiGrapheme('5')).toBe(false)
+    expect(isEmojiGrapheme('#')).toBe(false)
+  })
+
+  it('M11: Intl.Segmenter 不在時のフォールバックでも emoji はバイト数で近似計上', () => {
+    const IntlAny = Intl as unknown as { Segmenter?: unknown }
+    const original = IntlAny.Segmenter
+    try {
+      IntlAny.Segmenter = undefined
+      expect(threadsLength('👨‍👩‍👧‍👦')).toBe(25)
+      expect(threadsLength('👍🏽')).toBe(8)
+      expect(threadsLength('5️⃣')).toBe(7)
+      expect(threadsLength('😀')).toBe(4)
+      expect(threadsLength('あい')).toBe(2)
+    } finally {
+      IntlAny.Segmenter = original
+    }
+  })
+
+  it('M13: S1 定義 — テキスト表示の記号単体は emoji でなく書記素1（© ® ™ 等）', () => {
+    // Emoji_Presentation を持たず VS16 も付かない単体記号は emoji とみなさない
+    expect(threadsLength('©')).toBe(1) // U+00A9
+    expect(threadsLength('®')).toBe(1) // U+00AE
+    expect(threadsLength('™')).toBe(1) // U+2122
+    expect(threadsLength('♥')).toBe(1) // U+2665
+    expect(threadsLength('♠')).toBe(1) // U+2660
+    expect(threadsLength('☀')).toBe(1) // U+2600
+    expect(threadsLength('↩')).toBe(1) // U+21A9
+    expect(isEmojiGrapheme('©')).toBe(false)
+    expect(isEmojiGrapheme('❤')).toBe(false) // U+2764 単体もテキスト表示がデフォルト
+  })
+
+  it('M14: S1 定義 — VS16 で絵文字表示指定ならバイト計上、VS15 でテキスト表示明示なら書記素1', () => {
+    expect(threadsLength('©️')).toBe(5) // U+00A9(2バイト) + U+FE0F(3バイト)
+    expect(threadsLength('©︎')).toBe(1) // U+00A9 + U+FE0E
+    expect(threadsLength('❤️')).toBe(6) // U+2764(3バイト) + U+FE0F(3バイト)
+    expect(threadsLength('❤︎')).toBe(1) // U+2764 + U+FE0E
+    expect(isEmojiGrapheme('©️')).toBe(true)
+    expect(isEmojiGrapheme('©︎')).toBe(false)
+    expect(isEmojiGrapheme('❤︎')).toBe(false)
+    // 数字・#・* 単体は従来どおり書記素1
+    expect(threadsLength('5')).toBe(1)
+    expect(threadsLength('#')).toBe(1)
+    expect(threadsLength('*')).toBe(1)
+  })
+
+  it('M15: S3 — タグシーケンス国旗（イングランド旗）は本体経路で 28 バイト', () => {
+    // U+1F3F4 + タグ文字6（gbeng）+ U+E007F = 7コードポイント × 4バイト
+    const england = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}'
+    expect(threadsLength(england)).toBe(28)
+    expect(isEmojiGrapheme(england)).toBe(true)
+  })
+
+  it('M16: N2 — VS16 なしキーキャップ #⃣（U+0023 U+20E3）= 4 バイト', () => {
+    expect(threadsLength('#⃣')).toBe(4) // 基底1バイト + U+20E3 3バイト
+    expect(isEmojiGrapheme('#⃣')).toBe(true)
+  })
+
+  it('M17: フォールバック経路でも S1/S2/S3/N2 が本体と一致する', () => {
+    const IntlAny = Intl as unknown as { Segmenter?: unknown }
+    const original = IntlAny.Segmenter
+    try {
+      IntlAny.Segmenter = undefined
+      // S1: 記号単体・VS16・VS15
+      expect(threadsLength('©')).toBe(1)
+      expect(threadsLength('®')).toBe(1)
+      expect(threadsLength('™')).toBe(1)
+      expect(threadsLength('©️')).toBe(5)
+      expect(threadsLength('©︎')).toBe(1)
+      expect(threadsLength('❤️')).toBe(6)
+      expect(threadsLength('❤︎')).toBe(1)
+      // S2: キーキャップ開始は U+20E3 がある場合のみ。VS16 だけでは開始しない
+      expect(threadsLength('5️')).toBe(1) // U+0035 U+FE0F（U+20E3 なし）
+      expect(threadsLength('#️')).toBe(1) // U+0023 U+FE0F（U+20E3 なし）
+      // S3: タグシーケンス国旗もフォールバックで 28
+      const england = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}'
+      expect(threadsLength(england)).toBe(28)
+      // N2: VS16 なしキーキャップ
+      expect(threadsLength('#⃣')).toBe(4)
+    } finally {
+      IntlAny.Segmenter = original
+    }
+    // 本体経路でも S2 の期待値は同じ
+    expect(threadsLength('5️')).toBe(1)
+    expect(threadsLength('#️')).toBe(1)
+  })
+
+  it('M18: フォールバック近似の改善（N1）— 結合文字・非emoji間ZWJ・非emoji+VS16 は本体と一致する', () => {
+    const IntlAny = Intl as unknown as { Segmenter?: unknown }
+    const original = IntlAny.Segmenter
+    try {
+      IntlAny.Segmenter = undefined
+      expect(threadsLength('é')).toBe(1) // 分解形 é（U+0065 U+0301）は1書記素
+      expect(threadsLength('a‍b')).toBe(2) // 非 emoji 間の ZWJ は余分に数えない（a+ZWJ / b の2書記素）
+      expect(threadsLength('a️')).toBe(1) // 非 emoji + VS16 は1書記素
+    } finally {
+      IntlAny.Segmenter = original
+    }
+    expect(threadsLength('é')).toBe(1)
+    expect(threadsLength('a‍b')).toBe(2)
+    expect(threadsLength('a️')).toBe(1)
+  })
+
+  it('M19: フォールバックは近似であり本体（Intl.Segmenter）と一致しないケースがある（N1 限界）', () => {
+    // ハングル字母の結合クラスタ（U+1100 U+1161）は本体では1書記素だが、
+    // フォールバックの簡易分割では2つに割れて2と数える（既知の乖離として固定）。
+    expect(threadsLength('가')).toBe(1)
+    const IntlAny = Intl as unknown as { Segmenter?: unknown }
+    const original = IntlAny.Segmenter
+    try {
+      IntlAny.Segmenter = undefined
+      expect(threadsLength('가')).toBe(2)
+    } finally {
+      IntlAny.Segmenter = original
+    }
+  })
+
+  it('M12: Threads 分割でも emoji 多用ケースの各パートが threadsLength<=500 に収まる', () => {
+    const url = 'https://mypace.example/post/abc123'
+    const content = '👨‍👩‍👧‍👦'.repeat(100) // 書記素100だが計上は 25×100=2500
+    const parts = splitContentForSns(content, [], url, getCharLimit('threads'), 'threads')
+    const formatted = formatSplitParts(parts, [], url)
+    expect(parts.length).toBeGreaterThan(1) // 書記素計上の旧実装なら1パートに収まってしまっていた
+    for (const p of formatted) {
+      expect(threadsLength(p.text)).toBeLessThanOrEqual(500)
+    }
   })
 })
 
