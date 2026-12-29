@@ -283,6 +283,104 @@ describe('threadsLength: emoji は UTF-8 バイト数で計上 (#92)', () => {
     }
   })
 
+  it('M13: S1 定義 — テキスト表示の記号単体は emoji でなく書記素1（© ® ™ 等）', () => {
+    // Emoji_Presentation を持たず VS16 も付かない単体記号は emoji とみなさない
+    expect(threadsLength('©')).toBe(1) // U+00A9
+    expect(threadsLength('®')).toBe(1) // U+00AE
+    expect(threadsLength('™')).toBe(1) // U+2122
+    expect(threadsLength('♥')).toBe(1) // U+2665
+    expect(threadsLength('♠')).toBe(1) // U+2660
+    expect(threadsLength('☀')).toBe(1) // U+2600
+    expect(threadsLength('↩')).toBe(1) // U+21A9
+    expect(isEmojiGrapheme('©')).toBe(false)
+    expect(isEmojiGrapheme('❤')).toBe(false) // U+2764 単体もテキスト表示がデフォルト
+  })
+
+  it('M14: S1 定義 — VS16 で絵文字表示指定ならバイト計上、VS15 でテキスト表示明示なら書記素1', () => {
+    expect(threadsLength('©️')).toBe(5) // U+00A9(2バイト) + U+FE0F(3バイト)
+    expect(threadsLength('©︎')).toBe(1) // U+00A9 + U+FE0E
+    expect(threadsLength('❤️')).toBe(6) // U+2764(3バイト) + U+FE0F(3バイト)
+    expect(threadsLength('❤︎')).toBe(1) // U+2764 + U+FE0E
+    expect(isEmojiGrapheme('©️')).toBe(true)
+    expect(isEmojiGrapheme('©︎')).toBe(false)
+    expect(isEmojiGrapheme('❤︎')).toBe(false)
+    // 数字・#・* 単体は従来どおり書記素1
+    expect(threadsLength('5')).toBe(1)
+    expect(threadsLength('#')).toBe(1)
+    expect(threadsLength('*')).toBe(1)
+  })
+
+  it('M15: S3 — タグシーケンス国旗（イングランド旗）は本体経路で 28 バイト', () => {
+    // U+1F3F4 + タグ文字6（gbeng）+ U+E007F = 7コードポイント × 4バイト
+    const england = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}'
+    expect(threadsLength(england)).toBe(28)
+    expect(isEmojiGrapheme(england)).toBe(true)
+  })
+
+  it('M16: N2 — VS16 なしキーキャップ #⃣（U+0023 U+20E3）= 4 バイト', () => {
+    expect(threadsLength('#⃣')).toBe(4) // 基底1バイト + U+20E3 3バイト
+    expect(isEmojiGrapheme('#⃣')).toBe(true)
+  })
+
+  it('M17: フォールバック経路でも S1/S2/S3/N2 が本体と一致する', () => {
+    const IntlAny = Intl as unknown as { Segmenter?: unknown }
+    const original = IntlAny.Segmenter
+    try {
+      IntlAny.Segmenter = undefined
+      // S1: 記号単体・VS16・VS15
+      expect(threadsLength('©')).toBe(1)
+      expect(threadsLength('®')).toBe(1)
+      expect(threadsLength('™')).toBe(1)
+      expect(threadsLength('©️')).toBe(5)
+      expect(threadsLength('©︎')).toBe(1)
+      expect(threadsLength('❤️')).toBe(6)
+      expect(threadsLength('❤︎')).toBe(1)
+      // S2: キーキャップ開始は U+20E3 がある場合のみ。VS16 だけでは開始しない
+      expect(threadsLength('5️')).toBe(1) // U+0035 U+FE0F（U+20E3 なし）
+      expect(threadsLength('#️')).toBe(1) // U+0023 U+FE0F（U+20E3 なし）
+      // S3: タグシーケンス国旗もフォールバックで 28
+      const england = '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}'
+      expect(threadsLength(england)).toBe(28)
+      // N2: VS16 なしキーキャップ
+      expect(threadsLength('#⃣')).toBe(4)
+    } finally {
+      IntlAny.Segmenter = original
+    }
+    // 本体経路でも S2 の期待値は同じ
+    expect(threadsLength('5️')).toBe(1)
+    expect(threadsLength('#️')).toBe(1)
+  })
+
+  it('M18: フォールバック近似の改善（N1）— 結合文字・非emoji間ZWJ・非emoji+VS16 は本体と一致する', () => {
+    const IntlAny = Intl as unknown as { Segmenter?: unknown }
+    const original = IntlAny.Segmenter
+    try {
+      IntlAny.Segmenter = undefined
+      expect(threadsLength('é')).toBe(1) // 分解形 é（U+0065 U+0301）は1書記素
+      expect(threadsLength('a‍b')).toBe(2) // 非 emoji 間の ZWJ は余分に数えない（a+ZWJ / b の2書記素）
+      expect(threadsLength('a️')).toBe(1) // 非 emoji + VS16 は1書記素
+    } finally {
+      IntlAny.Segmenter = original
+    }
+    expect(threadsLength('é')).toBe(1)
+    expect(threadsLength('a‍b')).toBe(2)
+    expect(threadsLength('a️')).toBe(1)
+  })
+
+  it('M19: フォールバックは近似であり本体（Intl.Segmenter）と一致しないケースがある（N1 限界）', () => {
+    // ハングル字母の結合クラスタ（U+1100 U+1161）は本体では1書記素だが、
+    // フォールバックの簡易分割では2つに割れて2と数える（既知の乖離として固定）。
+    expect(threadsLength('가')).toBe(1)
+    const IntlAny = Intl as unknown as { Segmenter?: unknown }
+    const original = IntlAny.Segmenter
+    try {
+      IntlAny.Segmenter = undefined
+      expect(threadsLength('가')).toBe(2)
+    } finally {
+      IntlAny.Segmenter = original
+    }
+  })
+
   it('M12: Threads 分割でも emoji 多用ケースの各パートが threadsLength<=500 に収まる', () => {
     const url = 'https://mypace.example/post/abc123'
     const content = '👨‍👩‍👧‍👦'.repeat(100) // 書記素100だが計上は 25×100=2500
