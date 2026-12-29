@@ -4,6 +4,7 @@ import {
   utf8ByteLength,
   weightedLengthX,
   threadsLength,
+  isEmojiGrapheme,
   fitsWithinLimit,
   splitContentForSns,
   formatSplitParts,
@@ -194,9 +195,103 @@ describe('threadsLength: URL も実長で計上', () => {
     expect(threadsLength(s)).toBe(graphemeCount(s)) // 実測 45
   })
 
-  it('D3: ZWJ 家族絵文字 = 1 書記素（weighted 11 との対比）', () => {
-    expect(threadsLength('👨‍👩‍👧‍👦')).toBe(1)
+  it('D3: ZWJ 家族絵文字は emoji として UTF-8 バイト数 25 で計上（#92。書記素1・weighted 11 との対比）', () => {
+    expect(threadsLength('👨‍👩‍👧‍👦')).toBe(25)
+    expect(graphemeCount('👨‍👩‍👧‍👦')).toBe(1)
     expect(weightedLengthX('👨‍👩‍👧‍👦')).toBe(11)
+  })
+})
+
+// --- 以下 #92「Threads の emoji を UTF-8 バイト数で計上」分 ---
+// Meta 公式ルール: Threads の500字上限では emoji のみ UTF-8 バイト数、基本テキストは書記素（CJK=1）。
+describe('threadsLength: emoji は UTF-8 バイト数で計上 (#92)', () => {
+  it('M1: 単一 emoji 😀 = 4 バイト（書記素では1）', () => {
+    expect(threadsLength('😀')).toBe(4)
+    expect(graphemeCount('😀')).toBe(1)
+  })
+
+  it('M2: ZWJ ファミリー絵文字 👨‍👩‍👧‍👦 = 25 バイト', () => {
+    // 絵文字4つ×4バイト + ZWJ 3つ×3バイト = 16 + 9 = 25
+    expect(threadsLength('👨‍👩‍👧‍👦')).toBe(25)
+    expect(utf8ByteLength('👨‍👩‍👧‍👦')).toBe(25)
+  })
+
+  it('M3: スキントーン修飾 👍🏽 = 8 バイト（本体4 + 修飾子4）', () => {
+    expect(threadsLength('👍🏽')).toBe(8)
+  })
+
+  it('M4: 国旗 🇯🇵 = 8 バイト（Regional Indicator 2つ×4バイト）', () => {
+    expect(threadsLength('🇯🇵')).toBe(8)
+  })
+
+  it('M5: キーキャップ絵文字 = 7 バイト（基底1 + VS16 3 + U+20E3 3）', () => {
+    expect(threadsLength('5️⃣')).toBe(7)
+    expect(threadsLength('#️⃣')).toBe(7)
+  })
+
+  it('M6: VS16 付き絵文字 ❤️ = 6 バイト（U+2764 3 + VS16 3）', () => {
+    expect(threadsLength('❤️')).toBe(6)
+  })
+
+  it('M7: 非 emoji は書記素で計上（英・日本語・数字・記号）', () => {
+    expect(threadsLength('abc')).toBe(3)
+    expect(threadsLength('あいう')).toBe(3) // CJK=1
+    expect(threadsLength('5')).toBe(1) // 数字単体はキーキャップでないので非 emoji
+    expect(threadsLength('#')).toBe(1)
+    expect(threadsLength('')).toBe(0)
+  })
+
+  it('M8: 混在ケース（非 emoji は書記素、emoji はバイト数）', () => {
+    expect(threadsLength('あ😀い')).toBe(1 + 4 + 1) // 6
+    expect(threadsLength('Hello 👨‍👩‍👧‍👦!')).toBe(6 + 25 + 1) // 32
+    expect(threadsLength('旅行🇯🇵最高👍🏽')).toBe(2 + 8 + 2 + 8) // 20
+  })
+
+  it('M9: 上限判定の境界（emoji バイト計上で 500 ちょうど/超過）', () => {
+    expect(threadsLength('😀'.repeat(125))).toBe(500) // 4×125
+    expect(fitsWithinLimit('😀'.repeat(125), 'threads')).toBe(true)
+    expect(fitsWithinLimit('😀'.repeat(126), 'threads')).toBe(false) // 504
+    // ZWJ 絵文字込みの境界: あ×475 + 家族25 = 500 ちょうど
+    expect(fitsWithinLimit('あ'.repeat(475) + '👨‍👩‍👧‍👦', 'threads')).toBe(true)
+    expect(fitsWithinLimit('あ'.repeat(476) + '👨‍👩‍👧‍👦', 'threads')).toBe(false) // 501
+  })
+
+  it('M10: isEmojiGrapheme の判定', () => {
+    expect(isEmojiGrapheme('😀')).toBe(true)
+    expect(isEmojiGrapheme('👨‍👩‍👧‍👦')).toBe(true) // ZWJ シーケンス丸ごと
+    expect(isEmojiGrapheme('👍🏽')).toBe(true) // スキントーン
+    expect(isEmojiGrapheme('🇯🇵')).toBe(true) // 国旗
+    expect(isEmojiGrapheme('5️⃣')).toBe(true) // キーキャップ
+    expect(isEmojiGrapheme('あ')).toBe(false)
+    expect(isEmojiGrapheme('a')).toBe(false)
+    expect(isEmojiGrapheme('5')).toBe(false)
+    expect(isEmojiGrapheme('#')).toBe(false)
+  })
+
+  it('M11: Intl.Segmenter 不在時のフォールバックでも emoji はバイト数で近似計上', () => {
+    const IntlAny = Intl as unknown as { Segmenter?: unknown }
+    const original = IntlAny.Segmenter
+    try {
+      IntlAny.Segmenter = undefined
+      expect(threadsLength('👨‍👩‍👧‍👦')).toBe(25)
+      expect(threadsLength('👍🏽')).toBe(8)
+      expect(threadsLength('5️⃣')).toBe(7)
+      expect(threadsLength('😀')).toBe(4)
+      expect(threadsLength('あい')).toBe(2)
+    } finally {
+      IntlAny.Segmenter = original
+    }
+  })
+
+  it('M12: Threads 分割でも emoji 多用ケースの各パートが threadsLength<=500 に収まる', () => {
+    const url = 'https://mypace.example/post/abc123'
+    const content = '👨‍👩‍👧‍👦'.repeat(100) // 書記素100だが計上は 25×100=2500
+    const parts = splitContentForSns(content, [], url, getCharLimit('threads'), 'threads')
+    const formatted = formatSplitParts(parts, [], url)
+    expect(parts.length).toBeGreaterThan(1) // 書記素計上の旧実装なら1パートに収まってしまっていた
+    for (const p of formatted) {
+      expect(threadsLength(p.text)).toBeLessThanOrEqual(500)
+    }
   })
 })
 

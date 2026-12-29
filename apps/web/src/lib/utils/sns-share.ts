@@ -237,14 +237,64 @@ export function weightedLengthX(text: string): number {
 }
 
 /**
- * Threads の文字数（URL も本文と同じく実長で計上、CJK・単一絵文字=1字）
- * = 本文丸ごとの書記素数。
+ * 書記素が emoji かどうかを判定する正規表現（コードポイント単位）。
+ * Extended_Pictographic が大半の絵文字本体をカバーするが、以下は含まないため併せて見る:
+ * - 肌色修飾子（Emoji_Modifier: U+1F3FB–U+1F3FF）
+ * - 国旗の Regional Indicator（U+1F1E6–U+1F1FF）
+ */
+const EMOJI_CODEPOINT_REGEX = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}]/u
+
+/** キーキャップ絵文字の結合マーク（U+20E3）。数字・#・* 自体は絵文字でないため、これを含む書記素だけが絵文字になる */
+const KEYCAP_MARK = '\u20E3' // U+20E3 COMBINING ENCLOSING KEYCAP
+
+/**
+ * 1書記素が emoji かどうか。
+ * 書記素単位で見るため、ZWJ シーケンス（👨‍👩‍👧‍👦）・肌色修飾子付き（👍🏽）・
+ * 国旗（🇯🇵）・キーキャップ（5️⃣）・タグシーケンス等の複合絵文字も丸ごと1つの emoji として判定できる。
+ */
+export function isEmojiGrapheme(grapheme: string): boolean {
+  if (grapheme.includes(KEYCAP_MARK)) return true
+  return EMOJI_CODEPOINT_REGEX.test(grapheme)
+}
+
+/**
+ * Threads の文字数（URL も本文と同じく実長で計上）
+ * Meta 公式ルール: 500字上限のうち、emoji だけは UTF-8 バイト数で計上し、
+ * 基本テキストは書記素で計上する（CJK=1文字）。
+ * そのため ZWJ 絵文字 👨‍👩‍👧‍👦 は書記素では1だが、Threads では 25（UTF-8 バイト数）として数える。
  */
 export function threadsLength(text: string): number {
-  // Threads は t.co のようなURL短縮を持たず、URL も本文と同じく実長（書記素数）で
-  // 500字上限に計上される（Meta公式: 上限500・URL短縮の記載なし）。CJK=1文字。
-  // 注: emoji は本来 UTF-8バイト数で計上されるが（現状は書記素1で過小）、別Issue #92 で対応。
-  return graphemeCount(text)
+  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    const seg = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    let total = 0
+    for (const { segment } of seg.segment(text)) {
+      total += isEmojiGrapheme(segment) ? utf8ByteLength(segment) : 1
+    }
+    return total
+  }
+  // フォールバック: Intl.Segmenter 不在環境ではコードポイント単位の簡易ステートマシンで近似する。
+  // emoji コードポイントは UTF-8 バイト数、VS16(U+FE0F)・ZWJ は直前が emoji のときだけバイト数、
+  // キーキャップは基底文字（0-9・#・*）の直後に U+FE0F/U+20E3 が続く場合に開始とみなす。
+  let total = 0
+  let prevEmoji = false
+  const chars = Array.from(text)
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i]
+    const cp = ch.codePointAt(0) ?? 0
+    const isKeycapBase = (cp >= 0x30 && cp <= 0x39) || cp === 0x23 /* # */ || cp === 0x2a /* * */
+    const startsKeycap = isKeycapBase && (chars[i + 1] === '\uFE0F' || chars[i + 1] === KEYCAP_MARK)
+    if (EMOJI_CODEPOINT_REGEX.test(ch) || cp === 0x20e3 || startsKeycap) {
+      total += utf8ByteLength(ch)
+      prevEmoji = true
+    } else if ((cp === 0xfe0f || cp === 0x200d) && prevEmoji) {
+      total += utf8ByteLength(ch)
+      // prevEmoji は維持（シーケンス継続）
+    } else {
+      total += 1
+      prevEmoji = false
+    }
+  }
+  return total
 }
 
 /**
