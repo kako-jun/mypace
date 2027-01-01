@@ -5,8 +5,8 @@ import {
   getUserUnlockedSupernovaIds,
   batchUnlockSupernovas,
   getTotalStellaCount,
-  type StellaColorCounts,
 } from '../services/stella'
+import { checkSupernovaUnlocks, type SupernovaDefinition, type SupernovaUserStats } from '../services/supernova'
 import { getCurrentTimestamp } from '../utils'
 
 const supernovas = new Hono<{ Bindings: Bindings }>()
@@ -59,19 +59,6 @@ async function fetchPostCountFromPrimal(pubkey: string): Promise<number> {
       resolve(0)
     })
   })
-}
-
-interface SupernovaDefinition {
-  id: string
-  name: string
-  description: string
-  category: 'single' | 'cumulative'
-  threshold: number
-  supernova_color: string
-  reward_green: number
-  reward_red: number
-  reward_blue: number
-  reward_purple: number
 }
 
 interface UserSupernova {
@@ -194,7 +181,7 @@ supernovas.post('/check', async (c) => {
     ])
 
     const { received, given } = stellaCounts
-    const userStats = {
+    const userStats: SupernovaUserStats = {
       serialNumber: serialResult?.serial_number || null,
       totalStella: getTotalStellaCount(received),
       totalGivenStella: getTotalStellaCount(given),
@@ -202,74 +189,12 @@ supernovas.post('/check', async (c) => {
       supernovaCount: unlockedIds.size,
       received,
       given,
+      unlockedIds,
+      event,
     }
 
-    // Check each definition and collect supernovas to unlock
-    const toUnlock: SupernovaDefinition[] = []
-
-    for (const def of definitions) {
-      // Skip if already unlocked
-      if (unlockedIds.has(def.id)) continue
-
-      let shouldUnlock = false
-
-      // Check unlock conditions based on supernova ID
-      switch (def.id) {
-        case 'first_post':
-          shouldUnlock = event === 'first_post' || userStats.postCount > 0
-          break
-        case 'first_received_stella':
-          shouldUnlock = event === 'first_received_stella' || userStats.totalStella > 0
-          break
-        case 'first_given_stella':
-          shouldUnlock = event === 'first_given_stella' || userStats.totalGivenStella > 0
-          break
-        case 'penguin_100':
-          shouldUnlock = userStats.serialNumber !== null && userStats.serialNumber <= 100
-          break
-        case 'penguin_250':
-          shouldUnlock = userStats.serialNumber !== null && userStats.serialNumber <= 250
-          break
-        case 'penguin_500':
-          shouldUnlock = userStats.serialNumber !== null && userStats.serialNumber <= 500
-          break
-        case 'penguin_1000':
-          shouldUnlock = userStats.serialNumber !== null && userStats.serialNumber <= 1000
-          break
-        case 'first_supernova':
-          // Unlock if user already has any supernova or is about to unlock one
-          shouldUnlock = userStats.supernovaCount > 0 || toUnlock.length > 0
-          break
-        default: {
-          // Handle pattern-based supernovas
-          const receivedMatch = def.id.match(/^received_(green|red|blue|purple)_(\d+)$/)
-          const givenMatch = def.id.match(/^given_(green|red|blue|purple)_(\d+)$/)
-          const postsMatch = def.id.match(/^posts_(\d+)$/)
-          const supernovaMatch = def.id.match(/^supernova_(\d+)$/)
-          if (receivedMatch) {
-            const color = receivedMatch[1] as keyof StellaColorCounts
-            const threshold = parseInt(receivedMatch[2], 10)
-            shouldUnlock = userStats.received[color] >= threshold
-          } else if (givenMatch) {
-            const color = givenMatch[1] as keyof StellaColorCounts
-            const threshold = parseInt(givenMatch[2], 10)
-            shouldUnlock = userStats.given[color] >= threshold
-          } else if (postsMatch) {
-            const threshold = parseInt(postsMatch[1], 10)
-            shouldUnlock = userStats.postCount >= threshold
-          } else if (supernovaMatch) {
-            // Meta supernova: unlocked N supernovas
-            const threshold = parseInt(supernovaMatch[1], 10)
-            // Include current batch being unlocked in count
-            shouldUnlock = userStats.supernovaCount + toUnlock.length >= threshold
-          }
-        }
-      }
-
-      if (shouldUnlock) {
-        toUnlock.push(def)
-      }
-    }
+    // Check each definition and collect supernovas to unlock (pure judgment)
+    const toUnlock = checkSupernovaUnlocks(definitions, userStats)
 
     // Batch unlock all supernovas at once
     const newlyUnlocked: (SupernovaDefinition & { unlocked_at: number })[] = []

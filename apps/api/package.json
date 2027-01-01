@@ -10,7 +10,7 @@
     "generate-vapid": "npx tsx scripts/generate-vapid-keys.ts",
     "backup:nostr": "tsx scripts/backup-nostr/main.ts",
     "test:backup": "tsx --test scripts/backup-nostr/lib.test.ts",
-    "test": "tsx --test scripts/relay-constants.test.ts"
+    "test": "tsx --test scripts/relay-constants.test.ts scripts/supernova-unlocks.test.ts"
   },
   "dependencies": {
     "@noble/hashes": "^2.0.1",
