@@ -152,6 +152,12 @@ test('received_yellow_10 never unlocks: yellow is counted but excluded from the 
   assert.deepEqual(checkSupernovaUnlocks(definitions, stats({ received: counts({ yellow: 100 }) })), [])
 })
 
+test('given_yellow_10 never unlocks: yellow is counted but excluded from the regex', () => {
+  const definitions = [def('given_yellow_10')]
+  assert.deepEqual(checkSupernovaUnlocks(definitions, stats({ given: counts({ yellow: 10 }) })), [])
+  assert.deepEqual(checkSupernovaUnlocks(definitions, stats({ given: counts({ yellow: 100 }) })), [])
+})
+
 test('given_<color>_N does not unlock one below the threshold', () => {
   const definitions = [def('given_purple_10')]
   assert.deepEqual(checkSupernovaUnlocks(definitions, stats({ given: counts({ purple: 9 }) })), [])
