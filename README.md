@@ -18,8 +18,6 @@
   <sub>インストール不要・アカウント登録不要・ブラウザで開くだけ</sub>
 </p>
 
----
-
 ## 特長
 
 | 機能 | 説明 |
@@ -38,8 +36,6 @@
 
 > 詳細は[ユーザーガイド](./docs/user-guide/index.md)へ
 
----
-
 ## はじめかた
 
 1. [mypace.llll-ll.com](https://mypace.llll-ll.com) を開く
@@ -47,8 +43,6 @@
 3. 投稿する
 
 > [クイックスタート](./docs/user-guide/quick-start.md)
-
----
 
 ## ドキュメント
 
@@ -60,12 +54,19 @@
 
 > **[開発者向けドキュメント](./docs/development/index.md)** - アーキテクチャ、API、拡張仕様
 
----
+## コントリビュート
+
+不具合の報告と、不具合を直す Pull Request を歓迎します。Pull Request などを送った場合、kako-jun がその内容を使用・改変・再配布することに同意したものとします。
+
+## 作者
+
+kako-jun
+
+- https://llll-ll.com
+- https://github.com/kako-jun
 
 ## ライセンス
 
-MIT
+Copyright (c) 2025 kako-jun. All rights reserved. 詳細は [LICENSE](LICENSE) を参照してください。
 
----
-
-© kako-jun
+サードパーティの素材（コード・フォント・画像・データ）は、それぞれのライセンスに従います。以前に別のライセンスで公開した版は、そのライセンスのまま利用できます。
