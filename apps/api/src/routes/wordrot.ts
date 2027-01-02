@@ -3,8 +3,43 @@ import type { Bindings } from '../types'
 import { getCurrentTimestamp } from '../utils'
 import { finalizeEvent, nip19 } from 'nostr-tools'
 import { verifyNip98Header } from '../middleware/auth'
+import { consumeAiRateLimit, getClientIp, type AiRateLimitConfig } from '../services/ai-rate-limit'
 
 const wordrot = new Hono<{ Bindings: Bindings }>()
+
+// Workers AI cost/abuse caps (#110). All wordrot AI routes are unauthenticated,
+// so a per-IP budget is the ceiling on neuron spend. Costs are in "AI units":
+// one text LLM call = 1, one queued image generation (describe LLM + FLUX,
+// with a possible retry) = 5. Cached responses cost 0 and are never limited.
+// Numbers: a first timeline load fires one extract-batch with up to 50
+// uncached posts (= 50 units), so the 60/min budget fits legitimate use
+// while capping sustained abuse at 60 units/min/IP.
+const AI_RATE_LIMIT: AiRateLimitConfig = { limit: 60, windowSeconds: 60 }
+const AI_COST_TEXT = 1
+const AI_COST_IMAGE = 5
+const AI_COST_SYNTHESIS = AI_COST_TEXT + AI_COST_IMAGE
+// retry-all-images queues up to 50 image generations per call, so it gets
+// its own much stricter bucket: 1 call per 10 minutes per IP.
+const AI_RETRY_ALL_RATE_LIMIT: AiRateLimitConfig = { limit: 1, windowSeconds: 600 }
+// Input-side cap for noun extraction: max_tokens only bounds the output.
+// Nostr notes are short; 2000 chars is generous and bounds input-token cost.
+const MAX_EXTRACT_CONTENT_CHARS = 2000
+
+async function checkAiBudget(
+  c: { env: Bindings; req: { raw: Request } },
+  cost: number,
+  scope = 'wordrot-ai',
+  config: AiRateLimitConfig = AI_RATE_LIMIT
+): Promise<boolean> {
+  return consumeAiRateLimit(c.env.DB, scope, getClientIp(c.req.raw.headers), cost, config, getCurrentTimestamp())
+}
+
+function aiRateLimitedResponse(c: { json: (body: unknown, status: 429) => Response }) {
+  return c.json(
+    { error: 'Too many AI requests. Please wait before trying again.', error_code: 'rate_limited' },
+    429
+  )
+}
 
 // Types
 interface WordrotWord {
@@ -339,10 +374,13 @@ async function extractNouns(ai: Bindings['AI'], content: string): Promise<string
     return []
   }
 
+  // Bound input-token cost (#110): truncate before both extractors
+  const boundedContent = cleanedContent.slice(0, MAX_EXTRACT_CONTENT_CHARS)
+
   // Run regex extraction (deterministic, never misses) and LLM extraction (handles compound splitting) in parallel
   const [regexWords, llmWords] = await Promise.all([
-    Promise.resolve(extractByRegex(cleanedContent)),
-    extractNounsLLM(ai, cleanedContent),
+    Promise.resolve(extractByRegex(boundedContent)),
+    extractNounsLLM(ai, boundedContent),
   ])
 
   // Merge: union of both, deduplicated, validated
@@ -733,6 +771,11 @@ wordrot.post('/extract', async (c) => {
     return c.json({ words, cached: true })
   }
 
+  // AI budget: only uncached extractions cost (#110)
+  if (!(await checkAiBudget(c, AI_COST_TEXT))) {
+    return aiRateLimitedResponse(c)
+  }
+
   // Extract nouns using AI
   const words = await extractNouns(c.env.AI, content)
 
@@ -780,6 +823,13 @@ wordrot.post('/extract-batch', async (c) => {
 
   // Find posts that need extraction
   const uncachedPosts = posts.filter((p) => !cachedMap.has(p.eventId))
+
+  // AI budget: each uncached post costs 1 unit; cached posts are free (#110).
+  // Rejecting the whole batch is safe: the frontend treats a failed batch as
+  // "no words yet" and retries on the next timeline render.
+  if (uncachedPosts.length > 0 && !(await checkAiBudget(c, uncachedPosts.length))) {
+    return aiRateLimitedResponse(c)
+  }
 
   // Extract words for uncached posts
   const extractedMap = new Map<string, string[]>()
@@ -858,7 +908,13 @@ wordrot.post('/collect', async (c) => {
   let isFirstEver = false
 
   if (!wordRecord) {
-    // First ever discovery of this word
+    // First ever discovery queues image generation (FLUX) below: charge the
+    // image cost before creating anything (#110). Collecting known words
+    // costs no AI and is never limited.
+    if (!(await checkAiBudget(c, AI_COST_IMAGE))) {
+      return aiRateLimitedResponse(c)
+    }
+
     isFirstEver = true
 
     await db
@@ -1100,6 +1156,12 @@ wordrot.post('/synthesize', async (c) => {
       .bind(existingSynthesis.result_word_id)
       .first<WordrotWord>()
   } else {
+    // Uncached synthesis costs a text call plus a possible image generation
+    // for a brand-new result word (#110). Cached syntheses above are free.
+    if (!(await checkAiBudget(c, AI_COST_SYNTHESIS))) {
+      return aiRateLimitedResponse(c)
+    }
+
     // Perform synthesis with AI
     const resultText = await synthesizeWords(ai, wordA, wordB, wordC)
 
@@ -1351,6 +1413,11 @@ wordrot.post('/italian', async (c) => {
     return c.json({ error: 'All three words are required' }, 400)
   }
 
+  // No cache on this route: every call is a paid LLM call (#110)
+  if (!(await checkAiBudget(c, AI_COST_TEXT))) {
+    return aiRateLimitedResponse(c)
+  }
+
   const ai = c.env.AI
   const result = await convertToItalian(ai, wordA, wordB, wordC)
 
@@ -1420,6 +1487,11 @@ wordrot.post('/retry-image/:wordId', async (c) => {
 
   if (!word) {
     return c.json({ error: 'Word not found' }, 404)
+  }
+
+  // Each retry queues a FLUX generation: charge the image cost (#110)
+  if (!(await checkAiBudget(c, AI_COST_IMAGE))) {
+    return aiRateLimitedResponse(c)
   }
 
   // Queue regeneration
@@ -1528,6 +1600,12 @@ wordrot.post('/reset-all', async (c) => {
 
 // POST /api/wordrot/retry-all-images - Retry image generation for all failed/pending/stale-generating words
 wordrot.post('/retry-all-images', async (c) => {
+  // Bulk operation (up to 50 FLUX generations per call): separate strict
+  // bucket, 1 call per 10 minutes per IP (#110)
+  if (!(await checkAiBudget(c, 1, 'wordrot-retry-all', AI_RETRY_ALL_RATE_LIMIT))) {
+    return aiRateLimitedResponse(c)
+  }
+
   const db = c.env.DB
   const ai = c.env.AI
   const nsec = c.env.UPLOADER_NSEC
